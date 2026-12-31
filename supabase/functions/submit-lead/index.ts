@@ -1,4 +1,5 @@
 import { z } from "npm:zod@3.23.8";
+import { notifyOwner } from "npm:@lovable.dev/email-js@0.12.0";
 import { corsHeaders, json, serviceClient } from "../_shared/admin.ts";
 
 const MAX_PER_WINDOW = 5;
@@ -75,29 +76,45 @@ Deno.serve(async (req) => {
       status: "new",
     };
 
-    const { error } = await supabase.from("leads").insert(payload);
+    const { data: savedLead, error } = await supabase
+      .from("leads")
+      .insert(payload)
+      .select("id")
+      .single();
     if (error) throw error;
 
     await supabase.from("form_submissions").insert({ ip_hash: ipHash, form: payload.type });
 
-    // Best-effort notification; never blocks the submission
-    if (payload.type !== "contact") try {
-      await supabase.functions.invoke("send-contact-email", {
-        body: {
-          firstName: payload.name,
-          lastName: "",
-          email: payload.email,
-          companyWebsite: payload.company ?? "",
-          services: payload.service_slug ?? payload.program_slug ?? payload.type,
-          budget: payload.budget ?? "",
-          projectDetails: payload.message ?? "",
-        },
-      });
-    } catch (mailError) {
-      console.warn("lead saved, notification failed", mailError);
-    }
+    const typeLabel = {
+      project: "Project enquiry",
+      enrollment: "Academy enrollment",
+      contact: "Contact enquiry",
+    }[payload.type];
+    const notification = await notifyOwner(
+      {
+        subject: `New FuseLabs ${typeLabel.toLowerCase()}`,
+        text: [
+          `${typeLabel} received`,
+          `Name: ${payload.name}`,
+          `Email: ${payload.email}`,
+          payload.phone ? `Phone: ${payload.phone}` : null,
+          payload.company ? `Company: ${payload.company}` : null,
+          payload.service_slug ? `Service: ${payload.service_slug}` : null,
+          payload.program_slug ? `Program: ${payload.program_slug}` : null,
+          payload.budget ? `Budget: ${payload.budget}` : null,
+          payload.timeline ? `Timeline: ${payload.timeline}` : null,
+          payload.message ? `\nMessage:\n${payload.message}` : null,
+        ].filter(Boolean).join("\n"),
+        replyTo: payload.email,
+      },
+      {
+        apiKey: Deno.env.get("LOVABLE_API_KEY"),
+        idempotencyKey: `lead-${savedLead.id}`,
+      },
+    );
+    console.log("owner notification", JSON.stringify(notification));
 
-    return json({ success: true });
+    return json({ success: true, leadId: savedLead.id });
   } catch (error) {
     console.error("submit-lead error", error);
     return json({ error: "Could not submit your request. Please try again." }, 500);

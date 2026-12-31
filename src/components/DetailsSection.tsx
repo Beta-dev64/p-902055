@@ -38,32 +38,28 @@ const DetailsSection = () => {
       return;
     }
 
+    if (formData.projectDetails.trim().length < 10) {
+      toast.error("Please add at least 10 characters about your project.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      // Persist to backend first so the lead is never lost if email fails
-      const { error: dbError } = await supabase.from("project_inquiries").insert([
-        {
-          first_name: formData.firstName.trim(),
-          last_name: formData.lastName.trim(),
+      const { data, error } = await supabase.functions.invoke("submit-lead", {
+        body: {
+          type: "contact",
+          name: `${formData.firstName.trim()} ${formData.lastName.trim()}`,
           email: formData.email.trim(),
-          company_website: formData.companyWebsite.trim() || null,
-          services: formData.services || null,
-          budget: formData.budget || null,
-          project_details: formData.projectDetails.trim() || null,
-          status: "new",
-          source: "website",
+          company: formData.companyWebsite.trim(),
+          service_slug: formData.services,
+          budget: formData.budget,
+          message: formData.projectDetails.trim(),
         },
-      ]);
-
-      if (dbError) throw dbError;
-
-      // Best-effort email notification (does not block success)
-      const { error: emailError } = await supabase.functions.invoke("send-contact-email", {
-        body: formData,
       });
-      if (emailError) {
-        console.warn("Inquiry saved, but email notification failed:", emailError);
+
+      if (error || (data && (data as { error?: unknown }).error)) {
+        throw error ?? new Error("Submission rejected");
       }
 
       setFormData(emptyForm);
