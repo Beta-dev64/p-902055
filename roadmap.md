@@ -1,5 +1,6 @@
 # Current tasks
 
+- [ ] Fix the homepage “Start a Project” button so it reaches the contact form.
 - [ ] Add homepage contact enquiries, validate and store them, and show them in admin.
 - [ ] Verify a real enquiry is stored and report email notification availability.
 
